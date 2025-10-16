@@ -2,7 +2,7 @@
   <div class="relative w-full max-w-4xl mx-auto bg-white rounded-lg shadow-lg p-6">
     <!-- Заголовок -->
     <div class="flex justify-between items-center mb-6">
-      <h1 class="text-2xl font-bold text-gray-800">Планировщик дня</h1>
+      <h1 class="text-2xl font-bold text-gray-800">Планировщик дня (задачи на 1 час)</h1>
       <div class="text-sm text-gray-600">
         {{ formatTime(store.currentTime) }}
       </div>
@@ -23,22 +23,65 @@
             />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">Время начала</label>
-            <input
+            <label class="block text-sm font-medium text-gray-700 mb-1">
+              Время начала
+              <span class="text-xs text-gray-500">(длительность: 1 час)</span>
+            </label>
+            <select
               v-model="newTask.startTime"
-              type="time"
               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              required
-            />
+              :class="
+                isTimeSlotAvailable(newTask.startTime)
+                  ? 'border-green-300 bg-green-50'
+                  : 'border-red-300 bg-red-50'
+              "
+            >
+              <option
+                v-for="slot in store.availableTimeSlots"
+                :key="slot"
+                :value="slot"
+                class="text-green-600"
+              >
+                {{ slot }} - {{ calculateEndTime(slot) }} (свободно)
+              </option>
+              <option
+                v-for="slot in bookedTimeSlots"
+                :key="slot"
+                :value="slot"
+                disabled
+                class="text-red-600"
+              >
+                {{ slot }} - {{ calculateEndTime(slot) }} (занято)
+              </option>
+            </select>
           </div>
           <div class="flex items-end">
             <button
               type="submit"
-              class="w-full bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded-md transition duration-200"
+              :disabled="!isTimeSlotAvailable(newTask.startTime)"
+              :class="[
+                'w-full py-2 px-4 rounded-md transition duration-200',
+                isTimeSlotAvailable(newTask.startTime)
+                  ? 'bg-blue-500 hover:bg-blue-600 text-white cursor-pointer'
+                  : 'bg-gray-300 text-gray-500 cursor-not-allowed',
+              ]"
             >
               Добавить
             </button>
           </div>
+        </div>
+
+        <!-- Сообщение об ошибке -->
+        <div
+          v-if="errorMessage"
+          class="p-3 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm"
+        >
+          {{ errorMessage }}
+        </div>
+
+        <!-- Подсказка -->
+        <div class="text-sm text-gray-600 bg-blue-50 p-3 rounded-md">
+          💡 Каждая задача занимает ровно 1 час. Выберите свободный временной интервал.
         </div>
       </form>
     </div>
@@ -67,10 +110,13 @@
       >
         <!-- Время -->
         <div
-          class="w-20 py-4 flex-shrink-0 border-r border-gray-200 bg-gray-50 flex items-center justify-center"
+          class="w-24 py-4 flex-shrink-0 border-r border-gray-200 bg-gray-50 flex items-center justify-center"
         >
           <div class="text-sm font-medium text-gray-600 text-center">
-            {{ formatHour(hourData.hour) }}
+            <div>{{ formatHour(hourData.hour) }}</div>
+            <div class="text-xs text-gray-400">
+              - {{ calculateEndTime(formatHour(hourData.hour)) }}
+            </div>
           </div>
         </div>
 
@@ -79,13 +125,20 @@
           <div v-for="task in hourData.tasks" :key="task.id" class="mb-2 last:mb-0">
             <div
               :class="[
-                'p-3 rounded-lg border-l-4 shadow-sm cursor-pointer transition-all duration-200',
+                'p-3 rounded-lg border-l-4 shadow-sm cursor-pointer transition-all duration-200 relative',
                 task.completed
                   ? 'bg-green-50 border-green-400 text-green-800 hover:bg-green-100'
                   : 'bg-blue-50 border-blue-400 text-gray-800 hover:bg-blue-100',
               ]"
               @click="store.toggleTaskCompletion(task.id)"
             >
+              <!-- Индикатор длительности -->
+              <div
+                class="absolute -top-2 -right-2 bg-blue-500 text-white text-xs px-2 py-1 rounded-full"
+              >
+                1 час
+              </div>
+
               <div class="flex justify-between items-start">
                 <div class="flex items-center space-x-3">
                   <div
@@ -111,19 +164,25 @@
                       />
                     </svg>
                   </div>
-                  <span
-                    :class="['font-medium', task.completed ? 'line-through text-green-600' : '']"
-                  >
-                    {{ task.title }}
-                  </span>
+                  <div>
+                    <span
+                      :class="[
+                        'font-medium block',
+                        task.completed ? 'line-through text-green-600' : '',
+                      ]"
+                    >
+                      {{ task.title }}
+                    </span>
+                    <span class="text-sm text-gray-500">
+                      {{ task.startTime }} - {{ task.endTime }}
+                    </span>
+                  </div>
                 </div>
                 <div class="flex items-center space-x-2">
-                  <span class="text-sm text-gray-500 bg-white px-2 py-1 rounded border">
-                    {{ task.startTime }}
-                  </span>
                   <button
                     @click.stop="store.deleteTask(task.id)"
                     class="text-red-500 hover:text-red-700 transition duration-200 p-1 rounded hover:bg-red-50"
+                    title="Удалить задачу"
                   >
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path
@@ -144,7 +203,7 @@
             v-if="hourData.tasks.length === 0"
             class="text-gray-400 text-sm italic h-full flex items-center justify-center"
           >
-            Нет задач
+            Свободно
           </div>
         </div>
       </div>
@@ -170,6 +229,21 @@
           <div class="text-sm text-gray-600">Прогресс</div>
         </div>
       </div>
+
+      <!-- Статистика по времени -->
+      <div class="mt-4 pt-4 border-t border-gray-200">
+        <div class="text-center">
+          <div class="text-lg font-semibold text-gray-700">
+            Занято времени: {{ store.tasks.length }}/24 часов
+          </div>
+          <div class="w-full bg-gray-200 rounded-full h-2 mt-2">
+            <div
+              class="bg-blue-500 h-2 rounded-full transition-all duration-500"
+              :style="{ width: `${(store.tasks.length / 24) * 100}%` }"
+            ></div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -179,10 +253,11 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useScheduleStore } from '@/stores/schedule'
 
 const store = useScheduleStore()
+const errorMessage = ref('')
 
 const newTask = ref({
   title: '',
-  startTime: '09:00',
+  startTime: store.availableTimeSlots[0] || '09:00',
 })
 
 // Вычисляемые свойства для статистики
@@ -193,6 +268,12 @@ const pendingTasks = computed(() => store.tasks.filter((task) => !task.completed
 const completionRate = computed(() => {
   if (store.tasks.length === 0) return 0
   return Math.round((completedTasks.value / store.tasks.length) * 100)
+})
+
+// Занятые временные слоты
+const bookedTimeSlots = computed(() => {
+  const allSlots = Array.from({ length: 24 }, (_, i) => i.toString().padStart(2, '0') + ':00')
+  return allSlots.filter((slot) => !store.availableTimeSlots.includes(slot))
 })
 
 // Позиция текущего времени на временной линии
@@ -209,15 +290,36 @@ const showCurrentTimeLine = computed(() => {
 })
 
 // Методы
-const addNewTask = () => {
-  if (newTask.value.title.trim()) {
-    store.addTask({
+const addNewTask = async () => {
+  if (!newTask.value.title.trim() || !isTimeSlotAvailable(newTask.value.startTime)) {
+    errorMessage.value = 'Заполните название задачи и выберите свободное время'
+    return
+  }
+
+  try {
+    await store.addTask({
       title: newTask.value.title.trim(),
       startTime: newTask.value.startTime,
     })
     newTask.value.title = ''
-    newTask.value.startTime = '09:00'
+    newTask.value.startTime = store.availableTimeSlots[0] || '09:00'
+    errorMessage.value = ''
+  } catch (error) {
+    errorMessage.value = error.message
   }
+}
+
+const isTimeSlotAvailable = (timeSlot) => {
+  return store.availableTimeSlots.includes(timeSlot)
+}
+
+const calculateEndTime = (startTime) => {
+  const [hours, minutes] = startTime.split(':').map(Number)
+  let endHours = hours + 1
+  if (endHours >= 24) {
+    endHours = 0
+  }
+  return `${endHours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`
 }
 
 const formatTime = (date) => {
@@ -241,7 +343,7 @@ onMounted(() => {
   store.updateCurrentTime()
   timer = setInterval(() => {
     store.updateCurrentTime()
-  }, 60000) // Обновлять каждую минуту
+  }, 60000)
 })
 
 onUnmounted(() => {
