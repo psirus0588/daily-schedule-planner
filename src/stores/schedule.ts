@@ -1,10 +1,50 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 
 export const useScheduleStore = defineStore('schedule', () => {
   // State
   const tasks = ref([])
   const currentTime = ref(new Date())
+
+  // Загружаем задачи из localStorage при инициализации
+  const loadTasksFromStorage = () => {
+    try {
+      const savedTasks = localStorage.getItem('daily-scheduler-tasks')
+      if (savedTasks) {
+        const parsedTasks = JSON.parse(savedTasks)
+        // Восстанавливаем даты
+        tasks.value = parsedTasks.map((task) => ({
+          ...task,
+          // Убеждаемся, что endTime вычислен корректно
+          endTime: task.endTime || calculateEndTime(task.startTime),
+        }))
+      }
+    } catch (error) {
+      console.error('Ошибка загрузки задач из localStorage:', error)
+      tasks.value = []
+    }
+  }
+
+  // Сохраняем задачи в localStorage
+  const saveTasksToStorage = () => {
+    try {
+      localStorage.setItem('daily-scheduler-tasks', JSON.stringify(tasks.value))
+    } catch (error) {
+      console.error('Ошибка сохранения задач в localStorage:', error)
+    }
+  }
+
+  // Инициализация
+  loadTasksFromStorage()
+
+  // Автоматически сохраняем задачи при изменении
+  watch(
+    tasks,
+    (newTasks) => {
+      saveTasksToStorage()
+    },
+    { deep: true },
+  )
 
   // Actions
   const addTask = (task) => {
@@ -20,13 +60,18 @@ export const useScheduleStore = defineStore('schedule', () => {
       throw new Error('В этот временной интервал уже есть задача')
     }
 
-    tasks.value.push({
-      id: Date.now(),
+    const newTask = {
+      id: Date.now() + Math.random(), // Уникальный ID
       ...task,
       endTime: endTime,
       completed: false,
-    })
+      createdAt: new Date().toISOString(),
+    }
+
+    tasks.value.push(newTask)
     sortTasks()
+
+    return newTask
   }
 
   const updateTask = (id, updates) => {
@@ -48,7 +93,11 @@ export const useScheduleStore = defineStore('schedule', () => {
         updates.endTime = endTime
       }
 
-      tasks.value[taskIndex] = { ...tasks.value[taskIndex], ...updates }
+      tasks.value[taskIndex] = {
+        ...tasks.value[taskIndex],
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      }
       sortTasks()
     }
   }
@@ -61,7 +110,64 @@ export const useScheduleStore = defineStore('schedule', () => {
     const task = tasks.value.find((task) => task.id === id)
     if (task) {
       task.completed = !task.completed
+      task.updatedAt = new Date().toISOString()
     }
+  }
+
+  const clearAllTasks = () => {
+    tasks.value = []
+  }
+
+  const exportTasks = () => {
+    const dataStr = JSON.stringify(tasks.value, null, 2)
+    const dataBlob = new Blob([dataStr], { type: 'application/json' })
+    return URL.createObjectURL(dataBlob)
+  }
+
+  const importTasks = (importedTasks) => {
+    // Проверяем корректность импортируемых данных
+    if (!Array.isArray(importedTasks)) {
+      throw new Error('Некорректный формат данных')
+    }
+
+    // Валидируем каждую задачу
+    const validTasks = importedTasks.filter(
+      (task) =>
+        task &&
+        typeof task === 'object' &&
+        task.title &&
+        task.startTime &&
+        /^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/.test(task.startTime),
+    )
+
+    // Проверяем конфликты
+    const conflicts = []
+    validTasks.forEach((task) => {
+      const endTime = calculateEndTime(task.startTime)
+      const hasConflict = tasks.value.some((existingTask) =>
+        isTimeOverlap(task.startTime, endTime, existingTask.startTime, existingTask.endTime),
+      )
+      if (hasConflict) {
+        conflicts.push(task)
+      }
+    })
+
+    if (conflicts.length > 0) {
+      throw new Error(`Найдены конфликты для ${conflicts.length} задач`)
+    }
+
+    // Добавляем задачи
+    validTasks.forEach((task) => {
+      tasks.value.push({
+        ...task,
+        id: task.id || Date.now() + Math.random(),
+        endTime: task.endTime || calculateEndTime(task.startTime),
+        completed: task.completed || false,
+        importedAt: new Date().toISOString(),
+      })
+    })
+
+    sortTasks()
   }
 
   const sortTasks = () => {
@@ -141,6 +247,16 @@ export const useScheduleStore = defineStore('schedule', () => {
     return allSlots.filter((slot) => !bookedSlots.includes(slot))
   })
 
+  const storageInfo = computed(() => {
+    const used = JSON.stringify(tasks.value).length
+    const max = 5 * 1024 * 1024 // 5MB - примерный лимит localStorage
+    return {
+      used,
+      max,
+      percentage: Math.round((used / max) * 100),
+    }
+  })
+
   return {
     // State
     tasks,
@@ -152,11 +268,16 @@ export const useScheduleStore = defineStore('schedule', () => {
     deleteTask,
     toggleTaskCompletion,
     updateCurrentTime,
+    clearAllTasks,
+    exportTasks,
+    importTasks,
+    loadTasksFromStorage,
 
     // Getters
     sortedTasks,
     currentTimeInMinutes,
     tasksByHour,
     availableTimeSlots,
+    storageInfo,
   }
 })

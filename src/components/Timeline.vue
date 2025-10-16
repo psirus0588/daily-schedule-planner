@@ -1,10 +1,87 @@
 <template>
   <div class="relative w-full max-w-4xl mx-auto bg-white rounded-lg shadow-lg p-6">
-    <!-- Заголовок -->
+    <!-- Заголовок с управлением данными -->
     <div class="flex justify-between items-center mb-6">
-      <h1 class="text-2xl font-bold text-gray-800">Планировщик дня (задачи на 1 час)</h1>
-      <div class="text-sm text-gray-600">
-        {{ formatTime(store.currentTime) }}
+      <div>
+        <h1 class="text-2xl font-bold text-gray-800">Планировщик дня (задачи на 1 час)</h1>
+        <p class="text-sm text-gray-600 mt-1">
+          Данные сохраняются автоматически
+          <span v-if="lastSaved" class="text-green-600">✓</span>
+        </p>
+      </div>
+      <div class="flex items-center space-x-2">
+        <!-- Информация о сохранении -->
+        <div class="text-sm text-gray-500 bg-gray-100 px-3 py-1 rounded-full">
+          {{ storageStatus }}
+        </div>
+
+        <!-- Меню управления -->
+        <div class="relative group">
+          <button
+            class="p-2 text-gray-600 hover:text-gray-800 hover:bg-gray-100 rounded-lg transition duration-200"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z"
+              />
+            </svg>
+          </button>
+
+          <!-- Выпадающее меню -->
+          <div
+            class="absolute right-0 top-full mt-1 w-48 bg-white rounded-lg shadow-lg border border-gray-200 py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-10"
+          >
+            <button
+              @click="exportData"
+              class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                />
+              </svg>
+              <span>Экспорт данных</span>
+            </button>
+
+            <button
+              @click="importData"
+              class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10"
+                />
+              </svg>
+              <span>Импорт данных</span>
+            </button>
+
+            <div class="border-t border-gray-200 my-1"></div>
+
+            <button
+              @click="clearAllData"
+              class="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center space-x-2"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                />
+              </svg>
+              <span>Очистить всё</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -82,6 +159,9 @@
         <!-- Подсказка -->
         <div class="text-sm text-gray-600 bg-blue-50 p-3 rounded-md">
           💡 Каждая задача занимает ровно 1 час. Выберите свободный временной интервал.
+          <span class="block mt-1 text-green-600 font-medium">
+            ✓ Все изменения сохраняются автоматически
+          </span>
         </div>
       </form>
     </div>
@@ -245,15 +325,26 @@
         </div>
       </div>
     </div>
+
+    <!-- Скрытый input для импорта -->
+    <input
+      ref="fileInput"
+      type="file"
+      accept=".json"
+      style="display: none"
+      @change="handleFileImport"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useScheduleStore } from '@/stores/schedule'
 
 const store = useScheduleStore()
 const errorMessage = ref('')
+const fileInput = ref(null)
+const lastSaved = ref(Date.now())
 
 const newTask = ref({
   title: '',
@@ -268,6 +359,12 @@ const pendingTasks = computed(() => store.tasks.filter((task) => !task.completed
 const completionRate = computed(() => {
   if (store.tasks.length === 0) return 0
   return Math.round((completedTasks.value / store.tasks.length) * 100)
+})
+
+// Статус хранилища
+const storageStatus = computed(() => {
+  const usedKB = Math.round(store.storageInfo.used / 1024)
+  return `${store.tasks.length} задач, ${usedKB} KB`
 })
 
 // Занятые временные слоты
@@ -304,6 +401,7 @@ const addNewTask = async () => {
     newTask.value.title = ''
     newTask.value.startTime = store.availableTimeSlots[0] || '09:00'
     errorMessage.value = ''
+    lastSaved.value = Date.now()
   } catch (error) {
     errorMessage.value = error.message
   }
@@ -334,6 +432,55 @@ const formatTime = (date) => {
 
 const formatHour = (hour) => {
   return hour.toString().padStart(2, '0') + ':00'
+}
+
+// Управление данными
+const exportData = () => {
+  const url = store.exportTasks()
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `daily-scheduler-backup-${new Date().toISOString().split('T')[0]}.json`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
+const importData = () => {
+  fileInput.value.click()
+}
+
+const handleFileImport = (event) => {
+  const file = event.target.files[0]
+  if (!file) return
+
+  const reader = new FileReader()
+  reader.onload = (e) => {
+    try {
+      const importedTasks = JSON.parse(e.target.result)
+      store.importTasks(importedTasks)
+      errorMessage.value = ''
+      lastSaved.value = Date.now()
+
+      // Показать сообщение об успехе
+      setTimeout(() => {
+        alert(`Успешно импортировано ${importedTasks.length} задач`)
+      }, 100)
+    } catch (error) {
+      errorMessage.value = `Ошибка импорта: ${error.message}`
+    }
+  }
+  reader.readAsText(file)
+
+  // Сброс input
+  event.target.value = ''
+}
+
+const clearAllData = () => {
+  if (confirm('Вы уверены, что хотите удалить все задачи? Это действие нельзя отменить.')) {
+    store.clearAllTasks()
+    lastSaved.value = Date.now()
+  }
 }
 
 // Обновление времени каждую минуту
