@@ -1,0 +1,9 @@
+<template>
+  <div id="app" class="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 py-8">
+    <Timeline />
+  </div>
+</template>
+
+<script setup>
+import Timeline from './components/Timeline.vue'
+</script>
